@@ -121,6 +121,16 @@ func run() int {
 	)
 	flag.Parse()
 
+	// Ensure dataDir and $HOME/.cache exist before stores/tools start (important when
+	// running non-root UID 1000 over a fresh writable emptyDir + read-only rootfs).
+	if err := os.MkdirAll(*dataDir, 0o750); err != nil {
+		slog.Error("[config] create data directory failed", "data_dir", *dataDir, "err", err)
+		return 1
+	}
+	if home := strings.TrimSpace(os.Getenv("HOME")); home != "" {
+		_ = os.MkdirAll(filepath.Join(home, ".cache"), 0o700)
+	}
+
 	// hand the build version and source revision to the server package so
 	// GET /api/health can report them to the frontend top bar.
 	server.BuildVersion = version
