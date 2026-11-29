@@ -204,9 +204,11 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 	nameOnly := (proxied != nil && proxied()) || (toolProxy != nil && toolProxy(c.tool))
 
 	// Only then are the names resolved, and the rules matched on the addresses.
-	// A name the configuration exempts (or a call routed via a proxy) is never resolved locally.
+	// A name the configuration exempts is never resolved. When proxied (nameOnly),
+	// resolution is still attempted for audit/rule matching, but DNS failure is
+	// tolerated downstream.
 	for _, ct := range checked {
-		if ct.Kind != TargetDomain || nameOnly || ex.derived[db.TargetKey(ct.Host, ct.Port)] {
+		if ct.Kind != TargetDomain || ex.derived[db.TargetKey(ct.Host, ct.Port)] {
 			continue
 		}
 		c.resolve(ct, c.fresh)
@@ -233,7 +235,7 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 			// A void exemption is not a block: the target goes on like any other.
 			ct.exemptVoid = true
 		}
-		if ct.err != nil {
+		if ct.err != nil && !nameOnly {
 			return c.block(TargetResolveFailed, "resolve_failed", ct, c.resolveFailure(ct))
 		}
 		pins, err := i.targets.ActivePins(c.ref, ct.Host, ct.Port)
