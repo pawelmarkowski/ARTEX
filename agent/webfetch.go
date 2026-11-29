@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"log"
+	"net"
 	"net/url"
 
 	"github.com/Autumn-27/artex/egress"
@@ -22,11 +24,32 @@ import (
 // adds it, so the tool list keeps its order. caCert is the recording proxy's
 // CA, trusted to verify the HTTPS it re-signs. Each call goes through the shared
 // egress governor (see governedFetch). tools is not modified.
+func redactProxyForLog(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid-proxy>"
+	}
+	u.User = nil
+	return u.String()
+}
+
 func withWebFetch(ctx context.Context, tools []actool.CoreTool, proxy, caCert string) []actool.CoreTool {
 	scope, scoped := intercept.TargetScopeFromContext(ctx)
 	gated := scoped && scope.Enabled != nil && scope.Enabled()
+	baseDial := intercept.PinnedDialer("WebFetch", scoped)
+	redactedProxy := redactProxyForLog(proxy)
+	dialWithLog := func(dctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := baseDial(dctx, network, addr)
+		if err != nil {
+			log.Printf("[webfetch] dial(%s, %q) proxy=%q gated=%v err=%v", network, addr, redactedProxy, gated, err)
+		}
+		return conn, err
+	}
 	webFetch := actool.NewWebFetch(actool.WebFetchConfig{Proxy: proxy, CACert: caCert, CheckRedirect: intercept.RedirectCheck("WebFetch"),
-		DialContext: intercept.PinnedDialer("WebFetch", scoped), DisableDirectRetry: gated})
+		DialContext: dialWithLog, DisableDirectRetry: gated})
 	return append(tools[:len(tools):len(tools)], governedFetch{webFetch})
 }
 
