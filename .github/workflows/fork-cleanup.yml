@@ -1,0 +1,40 @@
+name: fork-cleanup
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  actions: write
+
+jobs:
+  cleanup-ghcr:
+    if: github.ref == 'refs/heads/fork-main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old GHCR container versions (keep latest 5)
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: artex
+          package-type: container
+          min-versions-to-keep: 5
+          ignore-tags: 'latest,fork-main'
+
+  cleanup-artifacts:
+    if: github.ref == 'refs/heads/fork-main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete workflow artifacts older than 7 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cutoff=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts" \
+            --jq ".artifacts[] | select(.created_at < \"${cutoff}\") | .id" | \
+          while read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/${id}" || true
+          done
