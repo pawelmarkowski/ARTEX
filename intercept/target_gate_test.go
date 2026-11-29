@@ -954,12 +954,12 @@ func TestUpstreamProxyMakesPinsNameOnlyAtCallTime(t *testing.T) {
 	if pin.NameOnlyEffective || !slices.Equal(pin.PinnedIPs, []string{"203.0.113.7"}) {
 		t.Fatalf("the pin row changed: %+v", pin)
 	}
-	// The name still has to resolve, and block rules still apply.
+	// Behind a proxy, local DNS lookup is skipped (the proxy resolves external
+	// names) and domain block rules still apply.
 	g.res.errs["app.example.com"] = errors.New("no such host")
 	g.expire()
-	g.blocked("unresolvable under the proxy", TargetResolveFailed, g.fetch(appURL))
-	g.res.set("app.example.com", "198.51.100.99")
-	g.store.rules = []db.AssetInterceptRule{{Enabled: true, Kind: "exact_ip", Pattern: "198.51.100.99"}}
+	g.passes("unresolvable under the proxy", g.fetch(appURL))
+	g.store.rules = []db.AssetInterceptRule{{Enabled: true, Kind: "exact_domain", Pattern: "app.example.com"}}
 	g.blocked("block rule under the proxy", TargetRuleBlocked, g.fetch(appURL))
 	g.store.rules = nil
 	// A host without a pin still asks under the proxy.
@@ -967,6 +967,7 @@ func TestUpstreamProxyMakesPinsNameOnlyAtCallTime(t *testing.T) {
 	g.requests("no pin under the proxy", g.fetch("https://other.example.com/"))
 
 	// Proxy off again: the address comparison is back.
+	g.res.set("app.example.com", "198.51.100.99")
 	proxied = false
 	g.requests("changed address, proxy off again", g.fetch(appURL))
 
