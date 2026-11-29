@@ -194,10 +194,19 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 			return c.block(TargetRuleBlocked, "rule_blocked", ct, fmt.Sprintf("%s is blocked by an asset rule. %s", t, rule.Reason()))
 		}
 	}
+	i.mu.RLock()
+	proxied := i.upstreamProxy
+	toolProxy := i.toolProxy
+	i.mu.RUnlock()
+	// Behind a proxy the proxy chooses the address it connects to and resolves
+	// external names, so every pin is name-only and local DNS lookup is skipped
+	// (airgapped pods cannot resolve external domains).
+	nameOnly := (proxied != nil && proxied()) || (toolProxy != nil && toolProxy(c.tool))
+
 	// Only then are the names resolved, and the rules matched on the addresses.
-	// A name the configuration exempts is never resolved.
+	// A name the configuration exempts (or a call routed via a proxy) is never resolved locally.
 	for _, ct := range checked {
-		if ct.Kind != TargetDomain || ex.derived[db.TargetKey(ct.Host, ct.Port)] {
+		if ct.Kind != TargetDomain || nameOnly || ex.derived[db.TargetKey(ct.Host, ct.Port)] {
 			continue
 		}
 		c.resolve(ct, c.fresh)
@@ -205,16 +214,6 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 			return c.block(TargetRuleBlocked, "rule_blocked", ct, fmt.Sprintf("%s is blocked by an asset rule. %s", ct.Target, rule.Reason()))
 		}
 	}
-
-	i.mu.RLock()
-	proxied := i.upstreamProxy
-	toolProxy := i.toolProxy
-	i.mu.RUnlock()
-	// Behind a proxy the proxy chooses the address it connects to, so every pin
-	// is name-only for this call, whatever the pin row says: the proxy can be
-	// turned on after a pin was approved. The recording proxy, the global egress
-	// proxy and a custom tool's own proxy all count.
-	nameOnly := (proxied != nil && proxied()) || (toolProxy != nil && toolProxy(c.tool))
 
 	var unpinned []TargetRequest
 	var uses []func()
@@ -242,7 +241,7 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 			return c.block(TargetGateUnavailable, "gate_unavailable", ct, "the pins could not be read: "+err.Error())
 		}
 		pin := coveringPin(pins, ct.ips, nameOnly)
-		if pin == nil && ct.Kind == TargetDomain && !c.fresh {
+		if pin == nil && ct.Kind == TargetDomain && !c.fresh && !nameOnly {
 			// A request is about to be raised: the addresses a human reads and
 			// pins are resolved now, never taken from the cache. A fresh run
 			// already has them.
