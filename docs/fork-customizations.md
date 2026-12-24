@@ -1,7 +1,7 @@
 # Fork customizations
 
 What `fork-main` adds to upstream `BaaRai/ARTEX`, and why it must stay. Last rebuilt on upstream
-`dcbce537` (2026-12-24). List the current difference with `git diff main...fork-main --stat`.
+`b750e3f2` (2026-12-24). List the current difference with `git diff main...fork-main --stat`.
 
 The fork runs ARTEX as an isolated security validation worker in Kubernetes: PodSecurity
 `restricted`, non-root, read-only root filesystem, no outbound messaging. The upstream image
