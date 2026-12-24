@@ -157,6 +157,10 @@ func (r *chatBridgeRunner) Run(ctx context.Context) {
 	if r == nil || r.pg == nil {
 		return
 	}
+	if ExternalChannelsDisabled() {
+		log.Printf("[chatbridge] external chat bridges disabled by policy (ARTEX_DISABLE_NOTIFY)")
+		return
+	}
 	var wg sync.WaitGroup
 	for _, kind := range chatbridge.Kinds() {
 		wg.Add(1)
@@ -336,6 +340,10 @@ var errChatBridgeGone = errors.New("the bridge is off or the chat is no longer a
 // bridge is missing or disabled.
 func (r *chatBridgeRunner) openBridge(ctx context.Context, kind string) (chatbridge.Transport, map[string]any, *db.ChatBridge, error) {
 	if r == nil || r.pg == nil {
+		return nil, nil, nil, errChatBridgeGone
+	}
+	// Deliver and runChatBridgeApprovals send without going through Run.
+	if ExternalChannelsDisabled() {
 		return nil, nil, nil, errChatBridgeGone
 	}
 	tr, ok := r.transport(kind)

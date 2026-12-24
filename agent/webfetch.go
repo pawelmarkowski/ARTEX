@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"log"
+	"net"
 	"net/url"
 
 	"github.com/Autumn-27/artex/egress"
@@ -49,6 +51,7 @@ func withWebFetch(ctx context.Context, tools []actool.CoreTool, proxy, caCert st
 			proxy = RecordingProxyTaskURLFor(proxy, taskID, false)
 		}
 	}
+	dialer = logWebFetchDialErrors(dialer, proxy, gated)
 	dialer = trackWebFetchDialRefusal(dialer)
 	checkRedirect = trackWebFetchRedirectRefusal(checkRedirect)
 	webFetch := actool.NewWebFetch(actool.WebFetchConfig{Proxy: proxy, CACert: caCert, CheckRedirect: checkRedirect,
@@ -58,6 +61,32 @@ func withWebFetch(ctx context.Context, tools []actool.CoreTool, proxy, caCert st
 		wrapped = &sandboxScopeWebFetchTool{CoreTool: wrapped, policyFn: policyFn}
 	}
 	return append(tools[:len(tools):len(tools)], wrapped)
+}
+
+// redactProxyForLog returns the proxy URL without its credentials.
+func redactProxyForLog(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<invalid-proxy>"
+	}
+	u.User = nil
+	return u.String()
+}
+
+// logWebFetchDialErrors logs the failed connections of dial and returns their
+// errors unchanged. Fork custom, see docs/fork-customizations.md.
+func logWebFetchDialErrors(dial func(context.Context, string, string) (net.Conn, error), proxy string, gated bool) func(context.Context, string, string) (net.Conn, error) {
+	redacted := redactProxyForLog(proxy)
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			log.Printf("[webfetch] dial(%s, %q) proxy=%q gated=%v err=%v", network, addr, redacted, gated, err)
+		}
+		return conn, err
+	}
 }
 
 // egressGovernor resolves the governor of a WebFetch call, once per call so a
